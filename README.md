@@ -394,13 +394,6 @@ const voiceCommand = feature('VOICE_MODE')
 
 ---
 
-## 관련 프로젝트
-
-1. [claude_agent_teams_ui](https://github.com/777genius/claude_agent_teams_ui) — 에이전트 팀 UI. 칸반 보드에서 에이전트들이 자율적으로 작업하고, 서로 코드 리뷰.
-2. [claude-notifications-go](https://github.com/777genius/claude-notifications-go) — Claude Code 크로스플랫폼 알림 플러그인. 6가지 알림 타입, 클릭 포커스, 1줄 설치.
-
----
-
 ## 면책 조항
 
 이 저장소는 2026년 3월 31일 Anthropic npm 레지스트리에서 유출된 소스 코드를 아카이브한다. 모든 원본 소스 코드는 [Anthropic](https://www.anthropic.com)의 자산이다.
