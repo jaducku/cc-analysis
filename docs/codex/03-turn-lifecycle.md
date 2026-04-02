@@ -179,7 +179,14 @@ REPL 경로는 `REPL -> query()`, headless 경로는 `print.ts -> ask() -> Query
 - headless host
   transcript persistence, replay ack, SDK status/system message, read-file cache seed/merge, system init message를 직접 관리한다.
 
-따라서 현재 구조를 가장 정확히 표현하면 "host는 아직 분리돼 있지만, 커널은 이미 공유되고 있고 일부 context object shape도 맞춰지는 중"이다.
+여기에 더 중요한 비대칭이 있다.
+
+- REPL은 compact boundary 이후에도 fullscreen scrollback을 위해 이전 메시지 구간을 일정 범위 유지한다.
+- `QueryEngine`은 snip replay와 compact boundary 처리 시 `mutableMessages`를 잘라 장기 headless 세션의 메모리 사용을 직접 제한한다.
+
+즉 둘의 차이는 "아직 리팩터링이 덜 됐다"만이 아니라, UI scrollback host와 headless bounded-memory host라는 제품 표면 차이에서도 나온다.
+
+따라서 현재 구조를 가장 정확히 표현하면 "커널은 이미 공유되고, host interface는 일부 수렴 중이지만, persistence/presentation 경계 때문에 host shell 자체는 당분간 분리될 가능성이 높다"이다.
 
 ## 11. 이 구조가 시사하는 것
 

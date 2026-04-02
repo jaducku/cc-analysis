@@ -192,7 +192,13 @@ reactive compact는 autocompact의 또 다른 이름이 아니라, "실패가 �
 
 ## 10. 일부 feature-gated compaction 구현은 현재 checkout에 없다
 
-현재 checkout의 `src/services/compact/`를 보면 `reactiveCompact`, `snipCompact`, `cachedMicrocompact` 구현 파일은 보이지 않는다. 하지만 call site는 남아 있다.
+현재 워크스페이스의 `src/services/compact/`를 보면 `autoCompact`, `compact`, `microCompact`, `sessionMemoryCompact` 같은 핵심 파일은 존재하지만, `reactiveCompact`, `snipCompact`, `cachedMicrocompact`, `snipProjection` 구현 파일은 보이지 않는다. 반면 [src/query.ts](/Users/zpro/02_dev/02_oss/my-cc/src/query.ts), [src/QueryEngine.ts](/Users/zpro/02_dev/02_oss/my-cc/src/QueryEngine.ts), [src/services/api/claude.ts](/Users/zpro/02_dev/02_oss/my-cc/src/services/api/claude.ts), [src/services/compact/microCompact.ts](/Users/zpro/02_dev/02_oss/my-cc/src/services/compact/microCompact.ts)는 이들을 실제 import 대상으로 계속 참조한다.
+
+이 점은 중요하다.
+
+- 단순 주석/죽은 문자열이 아니라 실제 import 경로가 남아 있다
+- 현재 워크스페이스에는 대응 파일이 없다
+- 따라서 "feature gate가 있으니 파일이 없어도 된다"만으로는 설명이 완결되지 않는다
 
 따라서 이 checkout만 기준으로 확정 가능한 것은 다음 정도다.
 
@@ -200,7 +206,7 @@ reactive compact는 autocompact의 또 다른 이름이 아니라, "실패가 �
 - `snip`은 query loop 초반에 microcompact보다 먼저 적용된다
 - cached microcompact는 API-layer cache edit 경로를 가진다
 
-즉 selection order와 integration point는 추적 가능하지만, 이들 내부 알고리즘의 세부는 현재 checkout만으로는 완전히 확정할 수 없다. 이 부분은 ant-only/internal 분기일 가능성이 높다.
+즉 selection order와 integration point는 추적 가능하지만, 이들 내부 알고리즘의 세부는 현재 워크스페이스만으로는 완전히 확정할 수 없다. 현재 정보만 놓고 보면 가장 그럴듯한 설명은 "이 워크스페이스가 compaction adjunct module 일부를 포함하지 않는 부분 스냅샷이거나, 해당 모듈이 다른 내부 소스 층으로 분리돼 있다"는 쪽이다. 따라서 이 부분은 아키텍처 결론보다 source-availability 제한으로 취급하는 편이 안전하다.
 
 ## 11. cost tracking은 UI 장식이 아니라 세션 상태의 일부다
 

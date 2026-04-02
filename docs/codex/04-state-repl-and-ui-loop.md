@@ -8,7 +8,7 @@
 
 ## 핵심 결론
 
-이 프로젝트의 인터랙티브 표면은 전형적인 "React UI + 단일 store" 구조가 아니다. 상태는 최소 네 층으로 나뉜다.
+이 프로젝트의 인터랙티브 표면은 전형적인 "React UI + 단일 store" 구조가 아니다. 상태 저장소는 최소 네 층으로 나뉘고, 일부 값은 별도의 outward sync surface로만 외부화된다.
 
 1. React binding 계층
 2. UI-agnostic `AppState` store
@@ -144,44 +144,67 @@
 
 이 구조는 "renderable choice"와 "global read path"를 분리한 결과에 가깝다. 동시에 `mainLoopModelForSession`이 bootstrap/state에 mirror되지 않는다는 점은, 모든 모델 관련 상태가 이중 보관되는 것도 아니라는 뜻이다.
 
-## 8. 실제 패턴은 둘이 아니라 최소 네 가지다
+## 8. 실제 decision rule은 storage type보다 consumer와 read-path에 가깝다
 
-관찰상 이 코드베이스의 상태 ownership은 다음 네 패턴으로 나뉜다.
+관찰상 이 코드베이스의 상태 ownership은 "React냐 아니냐"만으로 설명되지 않는다. 더 잘 맞는 기준은 아래 세 질문이다.
+
+1. UI가 이 값을 구독하면서 렌더를 다시 해야 하는가?
+2. React 밖 코드가 같은 세션 안에서 즉시 getter로 읽어야 하는가?
+3. 외부 surface는 canonical state 전체가 아니라 projection만 알면 되는가?
+
+이 기준으로 보면 ownership class는 최소 다섯 가지다.
+
+### REPL-local only
+
+- REPL component 내부의 `useState`/`useRef`로만 들고 가는 것
+- render scheduling과 무관하게 현재값을 즉시 읽어야 하거나, UI shell 내부에서만 의미가 있는 것
+
+예:
+
+- `messages` + `messagesRef`
+- input cursor, spinner, `conversationId` 같은 local shell state
 
 ### AppState only
 
 - UI가 구독해야 하는 것
-- REPL 렌더링에 직접 영향을 주는 것
-- headless/interactive 모두에서 세션 제어값으로 다뤄지지만 외부화가 필요 없는 것
-- `setAppState(prev => ...)`로 비교적 빈번하게 갱신되는 것
+- interactive/headless 모두에서 세션 제어값으로 쓰이지만 외부화가 필요 없는 것
+- React adapter가 붙은 store에서 canonical하게 들고 가는 것이 자연스러운 것
 
 예:
 
 - `mainLoopModelForSession`
-- footer selection, view selection, 대부분의 local view state
+- `toolPermissionContext`의 rules, queues, denial tracking 같은 구조적 본체
+- footer selection, view selection, 대부분의 render-aware session state
 
 ### AppState -> external metadata/config
 
-- 세션 외부 surface가 알아야 하지만 bootstrap/state getter를 둘 필요는 없는 것
+- canonical ownership은 AppState에 두되, 외부 surface에는 projection만 밀어내는 것
+- bootstrap/state getter를 추가하기보다 metadata stream이나 persisted config로 외부화하는 것이 더 맞는 것
 
 예:
 
 - `toolPermissionContext.mode` -> `sessionState.ts`의 metadata/status listener
+- `isUltraplanMode` -> session external metadata
 - `expandedView`, `verbose`, `tungstenPanelVisible` -> global config
+
+중요한 점은 `toolPermissionContext` 전체가 externalized되는 것이 아니라는 점이다. mode 같은 일부 field만 외부 채널로 나가고, rule set 자체의 canonical ownership은 여전히 AppState에 남는다.
 
 ### AppState + bootstrap/state dual-home
 
-- UI도 읽고 React 밖 코드도 즉시 읽어야 하는 것
+- UI도 읽고 React 밖 코드도 같은 세션에서 즉시 읽어야 하는 것
+- projection이 아니라 별도 getter path가 필요해 bootstrap/state mirror를 두는 것
 
 예:
 
 - `mainLoopModel` -> `AppState.mainLoopModel` + `bootstrap/state.mainLoopModelOverride`
 
+현재까지 소스에서 명확히 확인되는 대표 사례는 `mainLoopModel`이다. 반대로 `mainLoopModelForSession`은 AppState only로 남아 있고 bootstrap/state로 mirror되지 않는다.
+
 ### bootstrap/state only
 
 - React 밖에서도 접근해야 하는 것
-- headless/SDK/telemetry/hook/system code가 공통으로 읽는 것
-- 세션 메타데이터나 카운터처럼 글로벌한 것
+- headless/SDK/telemetry/system code가 공통으로 읽는 것
+- 세션 메타데이터나 카운터처럼 process-global ledger에 더 가까운 것
 
 예:
 
@@ -189,7 +212,7 @@
 - cwd/project/session identity
 - prompt cache latch와 telemetry 상태
 
-즉 `AppState`는 render-aware session control surface, `bootstrap/state`는 process-wide session ledger라는 큰 틀은 맞다. 다만 실제 동작은 "둘 중 어디 소유냐"보다 "외부화가 필요한가, React 밖 즉시 read가 필요한가"라는 기준으로 더 잘 설명된다.
+즉 `AppState`는 render-aware session control surface, `bootstrap/state`는 process-wide session ledger라는 큰 틀은 맞다. 다만 실제 동작은 "둘 중 어디 소유냐"보다 "누가 읽는가, 즉시 getter가 필요한가, 외부에는 projection만 필요한가"라는 기준으로 더 잘 설명된다.
 
 ## 9. REPL은 이 둘을 연결하는 coordinator다
 
@@ -277,8 +300,8 @@ REPL이 수행하는 책임을 모으면 다음과 같다.
 
 ### 단점
 
-- source of truth가 단일하지 않다
-- 일부 개념은 AppState와 bootstrap state에 이중 보관되고, 일부는 external metadata로만 빠지므로 ownership 추론이 어렵다
+- 단일 global source of truth가 없다
+- field마다 ownership class가 달라 처음 읽을 때 decision rule을 파악하기 어렵다
 - REPL의 책임이 매우 커져 테스트와 추론 난도가 올라간다
 
 ## 요약
@@ -288,5 +311,6 @@ REPL이 수행하는 책임을 모으면 다음과 같다.
 - `AppState`는 React 전용 타입이 아니라 render-aware session control surface다.
 - `bootstrap/state`는 process-wide session ledger다.
 - `onChangeAppState`는 범용 mirror bus가 아니라 선택된 outward sync choke point다.
+- dual-home은 예외이고, 대부분의 field는 AppState only 또는 externalize-only로 설명된다.
 - REPL은 둘 사이를 조정하는 coordinator이자 shell이다.
 - transcript만큼은 React state보다 `messagesRef`가 더 직접적인 현재값 저장소처럼 쓰인다.

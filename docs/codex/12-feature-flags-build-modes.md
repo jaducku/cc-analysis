@@ -20,6 +20,10 @@
 - 어떤 배포 flavor에서만 보이는가
 - 포함된 뒤에도 실제로 runtime에서 켜지는가
 
+여기에 하나를 더 붙여야 한다.
+
+- external build에도 코드가 남아 있지만 기본값으로 dormant인가
+
 ## 관련 핵심 파일
 
 - [README.md](/Users/zpro/02_dev/02_oss/my-cc/README.md)
@@ -66,7 +70,7 @@
 
 대표 예시는 다음과 같다.
 
-- external build에서는 subagent의 `AgentTool` 재귀 허용이 막힌다
+- external build에서는 일부 subagent/remote capability가 축소된다
 - `REPLTool`, `SuggestBackgroundPRTool`, `ConfigTool`, `TungstenTool` 등은 ant 전용이다
 - `AgentTool`의 `isolation: remote`는 ant build에서만 보인다
 - `CACHED_MICROCOMPACT`, `REACTIVE_COMPACT` 같은 일부 context 관리 기능도 ant 전용 주석과 함께 등장한다
@@ -92,6 +96,8 @@
 - env var로 강제 override
 - settings 값으로 최종 활성화 여부 결정
 
+bridge 계층은 이 3중 구조를 가장 노골적으로 보여 준다. [src/bridge/bridgeEnabled.ts](/Users/zpro/02_dev/02_oss/my-cc/src/bridge/bridgeEnabled.ts)의 `isBridgeEnabled()`는 먼저 `feature('BRIDGE_MODE')`가 켜져 있어야 하고, 그 다음 claude.ai subscriber/auth 조건을 통과해야 하며, 마지막으로 GrowthBook gate를 통과해야 한다.
+
 ## 5. DCE를 의식한 코딩 규칙 자체가 존재한다
 
 [src/voice/voiceModeEnabled.ts](/Users/zpro/02_dev/02_oss/my-cc/src/voice/voiceModeEnabled.ts)는 negative pattern보다 positive ternary가 문자열 제거에 유리하다고 직접 설명한다. [src/setup.ts](/Users/zpro/02_dev/02_oss/my-cc/src/setup.ts)와 [src/tools.ts](/Users/zpro/02_dev/02_oss/my-cc/src/tools.ts)도 conditional import와 top-level env check에 대한 전용 주석을 달고 있다.
@@ -114,7 +120,55 @@ feature gating은 설계 원칙일 뿐 아니라 coding discipline까지 강제�
 
 즉 "slash command 목록"이나 "tool 목록"은 문서에 고정값으로 적기 어렵고, 항상 어느 빌드를 기준으로 하는지 명시해야 한다.
 
-## 7. high-impact feature family는 따로 분류해 두는 게 좋다
+## 7. 모든 분산/오케스트레이션 기능이 feature() 뒤에 있는 것은 아니다
+
+중요한 예외가 있다. 일부 구조는 external build에도 컴파일되지만 runtime opt-in이 꺼져 있어 dormant 상태로 남는다.
+
+[src/utils/agentSwarmsEnabled.ts](/Users/zpro/02_dev/02_oss/my-cc/src/utils/agentSwarmsEnabled.ts)를 보면 teammate/swarm 계층은 `feature()`가 아니라 다음 조합으로 켜진다.
+
+- ant build에서는 항상 활성
+- external build에서는 `--agent-teams` 또는 env opt-in 필요
+- 그래도 GrowthBook killswitch를 통과해야 함
+
+그리고 [src/tools.ts](/Users/zpro/02_dev/02_oss/my-cc/src/tools.ts)는 `AgentTool`을 base tool에 항상 넣고, `TeamCreateTool` / `TeamDeleteTool`도 `isAgentSwarmsEnabled()`가 true이면 external build에서도 살아날 수 있게 둔다.
+
+해석:
+
+- "distributed 기능"이라고 해서 모두 compile-time stripped 되는 것은 아니다.
+- 일부는 external bundle 안에 남겨 둔 채 runtime에서만 봉인된다.
+- 따라서 feature-gated 구조와 runtime-dormant 구조를 같은 bucket으로 문서화하면 안 된다.
+
+## 8. external build에도 남는 최소 core는 꽤 두껍다
+
+현재 소스 기준으로 external build에서 문서의 기준축으로 삼아도 되는 최소 core는 다음에 가깝다.
+
+- [src/entrypoints/cli.tsx](/Users/zpro/02_dev/02_oss/my-cc/src/entrypoints/cli.tsx), [src/main.tsx](/Users/zpro/02_dev/02_oss/my-cc/src/main.tsx)의 local CLI/session host
+- [src/query.ts](/Users/zpro/02_dev/02_oss/my-cc/src/query.ts)의 turn kernel
+- permission mode와 rule surface를 정의하는 [src/types/permissions.ts](/Users/zpro/02_dev/02_oss/my-cc/src/types/permissions.ts)
+- [src/tools.ts](/Users/zpro/02_dev/02_oss/my-cc/src/tools.ts)의 base tool registry
+- MCP resource/tool projection을 포함한 기본 MCP 계층
+
+특히 base tool set에는 `AgentTool`, file tools, bash, web fetch/search, MCP resource tools가 포함된다. 즉 external build의 본질은 "단일-shot CLI"가 아니라 여전히 local agent host다.
+
+반대로 다음은 "핵심 아키텍처"로 적을 때 주의를 줘야 한다.
+
+- build에서 아예 제거될 수 있는 voice/bridge/kairos류
+- ant flavor에서만 보이는 internal surfaces
+- external에도 코드가 남지만 opt-in 없이는 dormant인 swarm/teammate 경로
+
+## 9. permission surface 자체도 build에 따라 달라진다
+
+[src/types/permissions.ts](/Users/zpro/02_dev/02_oss/my-cc/src/types/permissions.ts)는 `INTERNAL_PERMISSION_MODES`에 `auto`를 넣을지 여부를 `feature('TRANSCRIPT_CLASSIFIER')`로 결정한다.
+
+즉 build flag는 UI 노출만 바꾸는 것이 아니다.
+
+- 허용 가능한 permission mode enum
+- 설정 파일의 유효 값
+- 세션 복원 시 받아들일 수 있는 상태 공간
+
+자체가 줄거나 늘어난다.
+
+## 10. high-impact feature family는 따로 분류해 두는 게 좋다
 
 현재 소스에서 영향력이 큰 플래그 묶음은 대략 아래처럼 보인다.
 
@@ -126,25 +180,29 @@ feature gating은 설계 원칙일 뿐 아니라 coding discipline까지 강제�
 
 이 분류는 해석이다. 다만 문서화할 때 이런 family 단위로 묶어두면 "왜 특정 파일에 조건부 import가 이렇게 많은가"를 설명하기 쉬워진다.
 
-## 8. 문서화할 때는 세 종류로 나눠 적는 편이 안전하다
+## 11. 문서화할 때는 네 종류로 나눠 적는 편이 안전하다
 
 이 저장소의 기능을 설명할 때는 각 항목을 아래 셋 중 하나로 표시하는 것이 좋다.
 
 - 항상 존재: external 기준으로도 항상 포함되는 구조
-- 조건부 존재: 특정 feature/build flavor에서만 포함되는 구조
-- 항상 포함되지만 runtime dormant: 코드와 import는 있으나 gate나 auth가 꺼져 실제로는 비활성인 구조
+- compile-time 조건부 존재: 특정 feature/build flavor에서만 번들에 포함되는 구조
+- runtime 조건부 존재: external에도 코드가 남지만 opt-in/gate가 있어야 살아나는 구조
+- 항상 포함되지만 runtime dormant: 코드와 import는 있으나 기본값으로 비활성인 구조
 
 이 구분이 없으면 문서가 쉽게 두 가지 오류를 만든다.
 
 - external 사용자에게 internal-only 기능을 기본 구조처럼 설명하는 오류
+- runtime-only dormant 기능을 compile-time 미포함 기능처럼 설명하는 오류
 - 반대로 소스에는 clearly 존재하는 feature-gated 구조를 "없는 것"처럼 설명하는 오류
 
-## 9. 요약
+## 12. 요약
 
 이 프로젝트의 feature flag와 build mode는 주변부 옵션이 아니라 아키텍처를 실제로 바꾸는 층이다.
 
 - `feature()`는 번들 포함 여부를 결정한다
 - internal/ant 분기는 제품 flavor를 나눈다
 - GrowthBook/env/settings는 runtime 활성화를 결정한다
+- external build에도 local host, turn kernel, permission core, base tools, MCP 기본 계층은 남는다
+- 일부 distributed/orchestration 계층은 compile-time 제거가 아니라 runtime dormant 상태로 남는다
 
 따라서 이 코드베이스를 읽을 때 "무슨 기능이 있나"보다 먼저 "어떤 빌드와 어떤 gate 조합에서 그 기능이 존재하나"를 묻는 편이 정확하다.

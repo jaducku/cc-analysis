@@ -55,7 +55,7 @@
 - 헤드리스 conversation wrapper는 [src/QueryEngine.ts](/Users/zpro/02_dev/02_oss/my-cc/src/QueryEngine.ts)
 
 해석:
-`query.ts`는 interactive와 headless가 공유하는 turn kernel이고, `QueryEngine`은 headless/SDK 표면에서 그 앞뒤의 session state, transcript persistence, SDK message 변환을 감싸는 shell에 가깝다. REPL은 아직 이 shell을 재사용하지 않고 자체 orchestration을 갖고 있다. 다만 [src/QueryEngine.ts](/Users/zpro/02_dev/02_oss/my-cc/src/QueryEngine.ts)와 [src/screens/REPL.tsx](/Users/zpro/02_dev/02_oss/my-cc/src/screens/REPL.tsx)의 주석을 보면, 장기적으로 host 경계를 더 수렴시키려는 흔적은 분명하다.
+`query.ts`는 interactive와 headless가 공유하는 turn kernel이고, `QueryEngine`은 headless/SDK 표면에서 그 앞뒤의 session state, transcript persistence, SDK message 변환을 감싸는 shell에 가깝다. REPL은 아직 이 shell을 재사용하지 않고 자체 orchestration을 갖고 있다. 다만 [src/QueryEngine.ts](/Users/zpro/02_dev/02_oss/my-cc/src/QueryEngine.ts)와 [src/screens/REPL.tsx](/Users/zpro/02_dev/02_oss/my-cc/src/screens/REPL.tsx)의 주석을 보면, 장기적으로 host interface를 더 수렴시키려는 흔적은 분명하다. 반면 REPL은 scrollback/UI side effect를 유지해야 하고, `QueryEngine`은 headless bounded-memory host로서 compact 이후 과거 메시지를 적극 절단하므로, host shell 전체가 하나로 합쳐질지는 아직 불확실하다.
 
 ### 4. Capability Plane
 

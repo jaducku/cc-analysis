@@ -231,7 +231,31 @@ interactive path와 headless path는 같은 permission pipeline을 공유하지�
 
 [src/utils/permissions/PermissionPromptToolResultSchema.ts](/Users/zpro/02_dev/02_oss/my-cc/src/utils/permissions/PermissionPromptToolResultSchema.ts)는 prompt tool 결과를 받아 `applyPermissionUpdates(...)`와 `persistPermissionUpdates(...)`를 같이 호출한다. [src/screens/REPL.tsx](/Users/zpro/02_dev/02_oss/my-cc/src/screens/REPL.tsx)의 sandbox approval path도 같은 패턴을 따른다. 먼저 AppState의 live context를 바꾸고, 그 뒤 필요한 destination에 기록하며, 마지막에는 `SandboxManager.refreshConfig()`까지 호출해 실제 실행기 설정을 갱신한다.
 
-## 13. external session metadata와 internal mode 표현은 일부러 다를 수 있다
+## 13. worker는 canonical context를 직접 바꾸지 않고 overlay를 얹을 수 있다
+
+[src/tools/AgentTool/runAgent.ts](/Users/zpro/02_dev/02_oss/my-cc/src/tools/AgentTool/runAgent.ts)의 `agentGetAppState()`는 parent의 `toolPermissionContext`를 그대로 mutate하지 않고, 읽을 때만 변형된 context를 돌려준다.
+
+대표 overlay는 다음과 같다.
+
+- agent definition의 `permissionMode`
+- `shouldAvoidPermissionPrompts`
+- `awaitAutomatedChecksBeforeDialog`
+- agent-scoped `allowedTools`
+
+중요한 점은 이 값들이 parent coordinator의 canonical `AppState.toolPermissionContext`에 자동으로 write-back되지 않는다는 것이다. 그래서 [src/screens/REPL.tsx](/Users/zpro/02_dev/02_oss/my-cc/src/screens/REPL.tsx)의 `setToolPermissionContext(...)`는 `preserveMode` 옵션을 따로 둔다. worker가 transformed context를 들고 permission-rule update를 요청해도 coordinator의 실제 mode까지 덮어쓰지 않게 하려는 장치다.
+
+반면 worker가 자기 세션의 canonical context를 직접 갖는 경우도 있다. [src/utils/swarm/teammateInit.ts](/Users/zpro/02_dev/02_oss/my-cc/src/utils/swarm/teammateInit.ts)는 teammate session startup에서 team-wide allowed path를 그 세션의 `AppState.toolPermissionContext`에 바로 적용한다.
+
+해석:
+
+- 현재 세션의 canonical source of truth는 그 세션의 `AppState.toolPermissionContext`
+- subagent overlay는 `getAppState()` 위에 얹힌 execution-local view
+- persisted settings는 future session을 위한 backing store
+- session metadata는 full context가 아니라 mode 같은 외부 표시용 subset
+
+즉 "permission context의 source of truth"는 한 점이 아니라 계층화돼 있지만, 최소한 coordinator와 subagent 사이에서는 overlay와 canonical state가 일부러 분리되어 있다.
+
+## 14. external session metadata와 internal mode 표현은 일부러 다를 수 있다
 
 [src/components/permissions/ExitPlanModePermissionRequest/ExitPlanModePermissionRequest.tsx](/Users/zpro/02_dev/02_oss/my-cc/src/components/permissions/ExitPlanModePermissionRequest/ExitPlanModePermissionRequest.tsx)의 `buildPermissionUpdates(...)`는 mode를 session update로 외부화할 때 `toExternalPermissionMode(...)`를 거친다. 이 경로에서는 internal `auto`가 external `default`로 serialize될 수 있다.
 
@@ -240,7 +264,7 @@ interactive path와 headless path는 같은 permission pipeline을 공유하지�
 해석:
 permission mode는 "한 값이 어디서나 같은 문자열로 보존된다"는 단순 모델이 아니다. 세션 저장용 표현과 런타임 execution용 표현이 다를 수 있다.
 
-## 14. sandbox는 별도 control plane이 아니라 permission과 교차한다
+## 15. sandbox는 별도 control plane이 아니라 permission과 교차한다
 
 [src/utils/sandbox/sandbox-adapter.ts](/Users/zpro/02_dev/02_oss/my-cc/src/utils/sandbox/sandbox-adapter.ts)는 Claude Code 설정을 sandbox-runtime 설정으로 변환한다.
 
@@ -253,7 +277,7 @@ permission mode는 "한 값이 어디서나 같은 문자열로 보존된다"는
 
 즉 sandbox는 하위 실행기이지만, 상위 설정/정책 시스템과 직접 연결된다.
 
-## 15. BashTool은 sandbox 결합 지점을 보여준다
+## 16. BashTool은 sandbox 결합 지점을 보여준다
 
 [src/tools/BashTool/shouldUseSandbox.ts](/Users/zpro/02_dev/02_oss/my-cc/src/tools/BashTool/shouldUseSandbox.ts)는 sandbox 사용 여부를 결정한다.
 
@@ -270,13 +294,13 @@ permission mode는 "한 값이 어디서나 같은 문자열로 보존된다"는
 해석:
 sandbox는 shell tool에 대해 "권한 판단", "실행 환경", "결과 표시"를 동시에 바꾸는 교차 계층이다.
 
-## 16. rule은 tool visibility에도 영향을 준다
+## 17. rule은 tool visibility에도 영향을 준다
 
 [src/tools.ts](/Users/zpro/02_dev/02_oss/my-cc/src/tools.ts)의 `filterToolsByDenyRules(...)`는 MCP 서버 prefix rule까지 반영해서 tool 자체를 prompt에 노출하지 않게 할 수 있다.
 
 즉 permission은 call-time gate일 뿐 아니라 exposure-time gate이기도 하다.
 
-## 17. 정리
+## 18. 정리
 
 이 프로젝트의 permission system은 아래 순서로 이해하면 된다.
 
@@ -284,8 +308,9 @@ sandbox는 shell tool에 대해 "권한 판단", "실행 환경", "결과 표시
 2. `permissionSetup.ts`가 초기 permission context를 조립
 3. `PermissionUpdate.ts` 계층이 live context mutation과 persistence를 분리
 4. mode transition이 context를 계속 변형
-5. `permissions.ts`가 실제 allow/deny/ask/classifier 흐름을 평가
-6. `useCanUseTool.tsx`와 REPL이 그 결과를 UI/coordinator/headless surface와 연결
-7. sandbox는 특히 BashTool에서 permission과 실행을 동시에 규정
+5. coordinator canonical context와 worker overlay를 구분해서 봐야 함
+6. `permissions.ts`가 실제 allow/deny/ask/classifier 흐름을 평가
+7. `useCanUseTool.tsx`와 REPL이 그 결과를 UI/coordinator/headless surface와 연결
+8. sandbox는 특히 BashTool에서 permission과 실행을 동시에 규정
 
 즉 permission, policy, sandbox는 분리된 세 기능이 아니라 하나의 control plane을 구성한다. 그 중심은 static config가 아니라, 세션 동안 계속 갱신되는 `ToolPermissionContext`다.
