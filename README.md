@@ -403,4 +403,4 @@ const voiceCommand = feature('VOICE_MODE')
 
 ## 면책 조항
 
-이 저장소는 2026년 3월 31일 Anthropic npm 레지스트리에서 유출된 소스 코드를 아카이브한다. 모든 원본 소스 코드는 [Anthropic](https://www.anthropic.com)의 자산이다. 문의: [nichxbt](https://www.x.com/nichxbt)
+이 저장소는 2026년 3월 31일 Anthropic npm 레지스트리에서 유출된 소스 코드를 아카이브한다. 모든 원본 소스 코드는 [Anthropic](https://www.anthropic.com)의 자산이다.
